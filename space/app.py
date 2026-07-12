@@ -86,7 +86,11 @@ CSS = """
 
 # Deep Teal & Terracotta brand palette (see resume/docs/brand-style.md) --
 # teal #14555a lands at c600 (buttons/links), terracotta #c9683d at c600
-# (secondary accents), replacing Gradio Soft's stock indigo/purple.
+# (secondary accents), replacing Gradio Soft's stock indigo/purple. Font
+# override kills Gradio's default Montserrat/IBM Plex Mono Google-Fonts CDN
+# pull in favor of the same system-native stack the resume/rag-epub use.
+_SYS_SANS = ("Segoe UI", "-apple-system", "Roboto", "Helvetica Neue", "Arial", "sans-serif")
+_SYS_MONO = ("ui-monospace", "SF Mono", "Menlo", "Consolas", "monospace")
 _TEAL = gr.themes.Color(
     c50="#eef6f6", c100="#d7e9ea", c200="#b0d3d5", c300="#85b9bc", c400="#56999d",
     c500="#2c7a7f", c600="#14555a", c700="#114245", c800="#0d3336", c900="#082224",
@@ -97,7 +101,10 @@ _TERRACOTTA = gr.themes.Color(
     c500="#ce7440", c600="#c9683d", c700="#a8502b", c800="#7c3c21", c900="#542915",
     c950="#33170c", name="terracotta",
 )
-THEME = gr.themes.Soft(primary_hue=_TEAL, secondary_hue=_TERRACOTTA, neutral_hue="slate")
+THEME = gr.themes.Soft(
+    primary_hue=_TEAL, secondary_hue=_TERRACOTTA, neutral_hue="slate",
+    font=_SYS_SANS, font_mono=_SYS_MONO,
+)
 
 TIMEOUT_MESSAGE = (
     "⚠️ The agent hit its 90-second budget on this question. "
