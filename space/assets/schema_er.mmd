@@ -1,0 +1,63 @@
+erDiagram
+    vendors ||--o{ price_quotations : "vendor_id"
+    vendors ||--o{ purchase_orders : "vendor_id"
+    items ||--o{ price_quotations : "item_id"
+    items ||--o{ alternate_parts : "item_id / alt_item_id"
+    items ||--o{ po_lines : "item_id"
+    items ||--o{ demand_forecast : "item_id"
+    purchase_orders ||--|{ po_lines : "po_id"
+    po_lines ||--o{ receipt_history : "po_line_id"
+
+    vendors {
+        int vendor_id PK
+        string vendor_name
+        string country
+        string currency
+    }
+    items {
+        int item_id PK
+        string item_code
+        string description
+        string category
+        string uom
+    }
+    alternate_parts {
+        int item_id FK
+        int alt_item_id FK
+    }
+    price_quotations {
+        int quote_id PK
+        int vendor_id FK
+        int item_id FK
+        date quote_date
+        decimal unit_price
+        string currency
+    }
+    purchase_orders {
+        int po_id PK
+        int vendor_id FK
+        date order_date
+        string status
+    }
+    po_lines {
+        int po_line_id PK
+        int po_id FK
+        int item_id FK
+        int qty
+        decimal unit_price
+    }
+    receipt_history {
+        int receipt_id PK
+        int po_line_id FK
+        date received_date
+        int qty_received
+    }
+    demand_forecast {
+        int forecast_id PK
+        int item_id FK
+        string period
+        int forecast_qty
+    }
+
+    classDef master fill:#fff3d6,stroke:#b8860b,stroke-width:3px
+    class vendors,items master

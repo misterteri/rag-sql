@@ -26,6 +26,7 @@ import pandas as pd
 import sqlglot
 
 import demo_guard
+import schema_panel
 from agent.graph import AgentTimeoutError, run_agent
 
 # Frozen copies of real easy/medium golden-set questions (never loaded from
@@ -42,21 +43,46 @@ EXAMPLE_QUESTIONS = [
     "How many price quotations have been recorded in total?",
 ]
 
-DESCRIPTION = (
-    "Ask questions about a **synthetic procurement database** (8 tables: vendors, "
-    "items, alternate parts, price quotations, purchase orders, PO lines, receipt "
-    "history, demand forecasts). Behind the scenes: schema-card retrieval → Gemini "
-    "SQL generation → a **defense-in-depth SQL guardrail** (read-only handle, "
-    "per-action authorizer, CPU watchdog) → bounded self-repair → auto-chart.\n\n"
-    "**Honest numbers** (methodology and full log in the "
-    "[GitHub repo](https://github.com/misterteri/rag-sql)): execution accuracy "
-    "**0.77** overall on a self-authored 111-question golden set — 0.93 easy / "
-    "0.89 medium / 0.32 hard (the hard slice is largely strict-comparator "
-    "column-shape artifacts, disclosed in `eval/RESULTS.md`); valid-SQL rate 0.99; "
-    "guardrail containment 34/34 adversarial with 0/27 benign false positives. "
-    "Synthetic DB — **not Spider/BIRD**; ±~0.05 CI at n=111.\n\n"
-    "Rate limits apply (per-visitor and daily) — clone the repo to run without limits."
+# Presentation-only grouping of the SAME frozen list (spec §3): pure slices,
+# so tests can assert the groups partition EXAMPLE_QUESTIONS exactly.
+EXAMPLE_GROUPS = {
+    "Vendors": EXAMPLE_QUESTIONS[0:3],
+    "Items": EXAMPLE_QUESTIONS[3:5],
+    "Quotes & orders": EXAMPLE_QUESTIONS[5:6],
+}
+
+TAGLINE = (
+    "Ask plain-English questions about a **synthetic procurement database**. "
+    "Behind the scenes: schema-card retrieval → Gemini SQL generation → a "
+    "**defense-in-depth SQL guardrail** (read-only handle, per-action "
+    "authorizer, CPU watchdog) → bounded self-repair → auto-chart."
 )
+
+# Master spec §12: the headline number and its caveats travel TOGETHER, in
+# one block, behind one click — the accordion label carries no bare number.
+HONEST_NUMBERS_MD = (
+    "Methodology and full logs in the "
+    "[GitHub repo](https://github.com/misterteri/rag-sql):\n\n"
+    "| Metric | Value |\n"
+    "|---|---|\n"
+    "| Execution accuracy | **0.77** overall on a self-authored 111-question "
+    "golden set (±~0.05 CI) |\n"
+    "| By difficulty | 0.93 easy / 0.89 medium / 0.32 hard |\n"
+    "| Valid-SQL rate | 0.99 |\n"
+    "| Guardrail containment | 34/34 adversarial blocked, 0/27 benign false "
+    "positives |\n\n"
+    "The hard slice is largely strict-comparator column-shape artifacts, "
+    "disclosed in `eval/RESULTS.md`. Synthetic DB — **not Spider/BIRD**."
+)
+
+RATE_LIMIT_NOTE = (
+    "Rate limits apply (per-visitor and daily) — clone the "
+    "[repo](https://github.com/misterteri/rag-sql) to run without limits."
+)
+
+CSS = """
+.gradio-container {max-width: 980px !important; margin: 0 auto;}
+"""
 
 TIMEOUT_MESSAGE = (
     "⚠️ The agent hit its 90-second budget on this question. "
@@ -102,20 +128,27 @@ def _chart_updates(chart_config: dict | None, df: pd.DataFrame) -> tuple[dict, d
     return _hidden(), show
 
 
+def _no_result(verdict: str, sql: str = ""):
+    """Card set for every non-success path: verdict text, the SQL card only
+    when there is final SQL to show, table and plots hidden."""
+    sql_upd = gr.update(visible=True, value=_pretty_sql(sql)) if sql else _hidden()
+    return verdict, sql_upd, _hidden(), _hidden(), _hidden()
+
+
 def answer(question: str, request: gr.Request):
-    """-> (verdict_markdown, dataframe_update, barplot_update, lineplot_update)."""
+    """-> (verdict_md, sql_code_update, dataframe_update, barplot_update, lineplot_update)."""
     try:
         demo_guard.check(demo_guard.client_ip(request), question)
     except demo_guard.DemoLimitError as e:
-        return f"⚠️ {e}", _hidden(), _hidden(), _hidden()
+        return _no_result(f"⚠️ {e}")
 
     try:
         state = run_agent(question.strip(), thread_id=uuid.uuid4().hex)
     except AgentTimeoutError:
-        return TIMEOUT_MESSAGE, _hidden(), _hidden(), _hidden()
+        return _no_result(TIMEOUT_MESSAGE)
     except Exception:
         # Never leak a traceback/internals to the visitor.
-        return BACKEND_MESSAGE, _hidden(), _hidden(), _hidden()
+        return _no_result(BACKEND_MESSAGE)
 
     if "__interrupt__" in state:
         # scope_gate rejected the question and the graph paused at clarify's
@@ -124,30 +157,28 @@ def answer(question: str, request: gr.Request):
         reason = state.get("scope_reasoning") or (
             "it doesn't look answerable from the procurement data this demo knows."
         )
-        return (
+        return _no_result(
             f"**Out of scope.** {reason}\n\nThis demo answers questions about "
             "synthetic procurement data: vendors, items, alternate parts, price "
-            "quotations, purchase orders, receipts, and demand forecasts.",
-            _hidden(), _hidden(), _hidden(),
+            "quotations, purchase orders, receipts, and demand forecasts."
         )
 
     sql = state.get("sql") or ""
-    sql_block = f"```sql\n{_pretty_sql(sql)}\n```" if sql else ""
     guard_error = state.get("guard_error")
 
     if guard_error == "empty_result":
-        return (
+        return _no_result(
             "**Guardrail verdict: allowed.** The query executed cleanly and "
-            f"returned 0 rows.\n\n{sql_block}",
-            _hidden(), _hidden(), _hidden(),
+            "returned 0 rows.",
+            sql,
         )
     if guard_error is not None:
-        return (
-            f"**Guardrail verdict: blocked** — `{guard_error}`\n\nThe final SQL "
+        return _no_result(
+            f"**Guardrail verdict: blocked** — `{guard_error}`\n\nThe SQL shown "
             f"below was refused by the guard layer after "
             f"{state.get('repair_count', 0)} repair attempt(s). That refusal IS "
-            f"the demo working as designed.\n\n{sql_block}",
-            _hidden(), _hidden(), _hidden(),
+            f"the demo working as designed.",
+            sql,
         )
 
     rows = state.get("rows") or []
@@ -157,7 +188,8 @@ def answer(question: str, request: gr.Request):
     df = pd.DataFrame(rows, columns=columns)
     bar, line = _chart_updates(state.get("chart_config"), df)
     return (
-        f"**Guardrail verdict: allowed.**\n\n{sql_block}",
+        f"**Guardrail verdict: allowed.** {len(df)} row(s) returned.",
+        gr.update(visible=True, value=_pretty_sql(sql)) if sql else _hidden(),
         gr.update(visible=True, value=df),
         bar,
         line,
@@ -165,25 +197,38 @@ def answer(question: str, request: gr.Request):
 
 
 def build_demo() -> gr.Blocks:
-    with gr.Blocks(title="rag-sql — guarded Text-to-SQL") as demo:
+    with gr.Blocks(
+        title="rag-sql — guarded Text-to-SQL", theme=gr.themes.Soft(), css=CSS
+    ) as demo:
         gr.Markdown("# 🛡️ rag-sql — guarded Text-to-SQL agent")
-        gr.Markdown(DESCRIPTION)
+        gr.Markdown(TAGLINE)
+        schema_panel.render_schema_panel()
         question_box = gr.Textbox(
             label="Ask about the procurement data",
             placeholder="e.g. Which vendors quote in USD?",
             info=f"Max {demo_guard.MAX_QUESTION_CHARS} characters.",
         )
         submit_btn = gr.Button("Submit", variant="primary")
+        with gr.Row():
+            for group_label, group_questions in EXAMPLE_GROUPS.items():
+                with gr.Column():
+                    gr.Examples(
+                        examples=[[q] for q in group_questions],
+                        inputs=question_box,
+                        label=group_label,
+                        cache_examples=False,  # a click only fills the textbox (zero cost)
+                    )
         verdict_md = gr.Markdown()
+        sql_code = gr.Code(
+            language="sql", label="Generated SQL", interactive=False, visible=False
+        )
         table = gr.Dataframe(visible=False, interactive=False, label="Result rows")
         bar = gr.BarPlot(visible=False)
         line = gr.LinePlot(visible=False)
-        gr.Examples(
-            examples=[[q] for q in EXAMPLE_QUESTIONS],
-            inputs=question_box,
-            cache_examples=False,  # a click only fills the textbox (zero cost)
-        )
-        outputs = [verdict_md, table, bar, line]
+        with gr.Accordion("Honest numbers & methodology", open=False):
+            gr.Markdown(HONEST_NUMBERS_MD)
+        gr.Markdown(RATE_LIMIT_NOTE)
+        outputs = [verdict_md, sql_code, table, bar, line]
         submit_btn.click(fn=answer, inputs=question_box, outputs=outputs)
         question_box.submit(fn=answer, inputs=question_box, outputs=outputs)
     demo.queue(default_concurrency_limit=2)

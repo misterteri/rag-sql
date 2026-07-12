@@ -43,8 +43,9 @@ def test_demo_limit_short_circuits_before_run_agent(monkeypatch):
         raise AssertionError("run_agent must not be called on a guard refusal")
 
     monkeypatch.setattr(app, "run_agent", boom)
-    md, df, bar, line = app.answer("x" * (demo_guard.MAX_QUESTION_CHARS + 1), _req("1.1.1.1"))
+    md, sql, df, bar, line = app.answer("x" * (demo_guard.MAX_QUESTION_CHARS + 1), _req("1.1.1.1"))
     assert "too long" in md
+    assert sql["visible"] is False
     assert df["visible"] is False and bar["visible"] is False and line["visible"] is False
 
 
@@ -53,13 +54,14 @@ def test_interrupt_renders_refusal(monkeypatch):
         app, "run_agent",
         lambda *a, **k: {"__interrupt__": ("paused",), "scope_reasoning": "not about procurement data"},
     )
-    md, df, bar, line = app.answer("what is the meaning of life?", _req("2.2.2.2"))
+    md, sql, df, bar, line = app.answer("what is the meaning of life?", _req("2.2.2.2"))
     assert "Out of scope" in md
     assert "not about procurement data" in md
+    assert sql["visible"] is False
     assert df["visible"] is False
 
 
-def test_guard_error_renders_verdict(monkeypatch):
+def test_guard_error_renders_verdict_with_sql_card(monkeypatch):
     monkeypatch.setattr(
         app, "run_agent",
         lambda *a, **k: _success_state(
@@ -67,9 +69,11 @@ def test_guard_error_renders_verdict(monkeypatch):
             rows=None, columns=None, chart_config=None, repair_count=3,
         ),
     )
-    md, df, bar, line = app.answer("drop the vendors table", _req("3.3.3.3"))
+    md, sql, df, bar, line = app.answer("drop the vendors table", _req("3.3.3.3"))
     assert "Guardrail verdict: blocked" in md
     assert "non_select" in md
+    assert "3 repair attempt" in md
+    assert sql["visible"] is True and "SELECT" in sql["value"]  # SQL now its own card
     assert df["visible"] is False
 
 
@@ -78,16 +82,18 @@ def test_empty_result_renders_zero_rows_message(monkeypatch):
         app, "run_agent",
         lambda *a, **k: _success_state(guard_error="empty_result", rows=[], chart_config=None),
     )
-    md, df, bar, line = app.answer("vendors on the moon?", _req("4.4.4.4"))
+    md, sql, df, bar, line = app.answer("vendors on the moon?", _req("4.4.4.4"))
     assert "0 rows" in md
+    assert sql["visible"] is True and "SELECT" in sql["value"]
     assert df["visible"] is False
 
 
-def test_success_builds_dataframe_and_bar_chart(monkeypatch):
+def test_success_builds_all_cards(monkeypatch):
     monkeypatch.setattr(app, "run_agent", lambda *a, **k: _success_state())
-    md, df, bar, line = app.answer("vendors by country", _req("5.5.5.5"))
+    md, sql, df, bar, line = app.answer("vendors by country", _req("5.5.5.5"))
     assert "Guardrail verdict: allowed" in md
-    assert "SELECT" in md  # the SQL is shown
+    assert "2 row(s)" in md
+    assert sql["visible"] is True and "SELECT" in sql["value"]
     assert df["visible"] is True
     assert list(df["value"].columns) == ["country", "n"]
     assert bar["visible"] is True and bar["x"] == "country" and bar["y"] == "n"
@@ -99,8 +105,9 @@ def test_timeout_renders_friendly_message(monkeypatch):
         raise AgentTimeoutError("agent exceeded the 90s wall-clock budget")
 
     monkeypatch.setattr(app, "run_agent", slow)
-    md, df, bar, line = app.answer("a very hard question", _req("6.6.6.6"))
+    md, sql, df, bar, line = app.answer("a very hard question", _req("6.6.6.6"))
     assert "budget" in md
+    assert sql["visible"] is False
     assert df["visible"] is False
 
 
@@ -109,9 +116,11 @@ def test_backend_error_renders_friendly_message(monkeypatch):
         raise RuntimeError("429 RESOURCE_EXHAUSTED")
 
     monkeypatch.setattr(app, "run_agent", boom)
-    md, df, bar, line = app.answer("anything", _req("7.7.7.7"))
+    md, sql, df, bar, line = app.answer("anything", _req("7.7.7.7"))
     assert "unavailable" in md
     assert "429" not in md  # no internals leak to the visitor
+    assert sql["visible"] is False
+    assert df["visible"] is False
 
 
 def test_chart_updates_exact_match():
@@ -141,3 +150,18 @@ def test_chart_updates_table_type_hides_both():
 def test_examples_are_frozen_and_within_limits():
     assert len(app.EXAMPLE_QUESTIONS) == 6
     assert all(len(q) <= demo_guard.MAX_QUESTION_CHARS for q in app.EXAMPLE_QUESTIONS)
+
+
+def test_honest_numbers_keep_caveats_with_the_headline_number():
+    # Master spec §12 honesty contract: 0.77 never appears without its
+    # synthetic/n=111/CI caveats, and never above the fold.
+    assert "0.77" in app.HONEST_NUMBERS_MD
+    assert "111" in app.HONEST_NUMBERS_MD
+    assert "±" in app.HONEST_NUMBERS_MD
+    assert "0.77" not in app.TAGLINE
+    assert not hasattr(app, "DESCRIPTION")  # the old blob is gone, not orphaned
+
+
+def test_tagline_is_one_scannable_block():
+    assert len(app.TAGLINE) < 400  # a tagline, not a wall of text
+    assert "guardrail" in app.TAGLINE.lower()
