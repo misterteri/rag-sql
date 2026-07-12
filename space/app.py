@@ -84,6 +84,21 @@ CSS = """
 .gradio-container {max-width: 980px !important; margin: 0 auto;}
 """
 
+# Deep Teal & Terracotta brand palette (see resume/docs/brand-style.md) --
+# teal #14555a lands at c600 (buttons/links), terracotta #c9683d at c600
+# (secondary accents), replacing Gradio Soft's stock indigo/purple.
+_TEAL = gr.themes.Color(
+    c50="#eef6f6", c100="#d7e9ea", c200="#b0d3d5", c300="#85b9bc", c400="#56999d",
+    c500="#2c7a7f", c600="#14555a", c700="#114245", c800="#0d3336", c900="#082224",
+    c950="#051516", name="teal",
+)
+_TERRACOTTA = gr.themes.Color(
+    c50="#fbf2ec", c100="#f5ddc9", c200="#eabf99", c300="#dfa06a", c400="#d4823f",
+    c500="#ce7440", c600="#c9683d", c700="#a8502b", c800="#7c3c21", c900="#542915",
+    c950="#33170c", name="terracotta",
+)
+THEME = gr.themes.Soft(primary_hue=_TEAL, secondary_hue=_TERRACOTTA, neutral_hue="slate")
+
 TIMEOUT_MESSAGE = (
     "⚠️ The agent hit its 90-second budget on this question. "
     "Try a simpler phrasing, or one of the examples below."
@@ -198,7 +213,7 @@ def answer(question: str, request: gr.Request):
 
 def build_demo() -> gr.Blocks:
     with gr.Blocks(
-        title="rag-sql — guarded Text-to-SQL", theme=gr.themes.Soft(), css=CSS
+        title="rag-sql — guarded Text-to-SQL", theme=THEME, css=CSS
     ) as demo:
         gr.Markdown("# 🛡️ rag-sql — guarded Text-to-SQL agent")
         gr.Markdown(TAGLINE)
