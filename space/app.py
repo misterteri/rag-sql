@@ -35,7 +35,7 @@ from agent.graph import AgentTimeoutError, run_agent
 # Easy/medium only, so the first impression reliably works; visitors can
 # still type their own harder questions.
 EXAMPLE_QUESTIONS = [
-    "How many vendors are based in Germany?",
+    "How many vendors are based in each country?",
     "List the vendor names of all vendors based in Singapore.",
     "Which currency does vendor 大阪金屬工業 #068 quote in?",
     "How many items are in the Packaging category?",
