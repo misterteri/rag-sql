@@ -1,0 +1,172 @@
+# Schema-enrichment source: the SOLE source of schema-card text and the
+# guardrail's table catalog (see index/schema_cards.py).
+#
+# Reproduction-guide trap #3: in the original system this glossary was
+# loaded but never rendered into any prompt. Here `load_schema_cards()`
+# renders every term below into a preamble on EVERY card, so it actually
+# reaches the model.
+global_glossary:
+  PO: "Purchase Order"
+  RFQ: "Request For Quotation"
+  MOQ: "Minimum Order Quantity"
+  UOM: "Unit of Measure"
+  SKU: "Stock Keeping Unit (item)"
+  ETA: "Estimated Time of Arrival"
+
+tables:
+  vendors:
+    purpose: >
+      Supplier master. One row per vendor the company can buy from, including
+      CJK-named vendors (Taiwan/China/Japan/South Korea) alongside English-named
+      vendors from other regions. This is the entry point for any question about
+      "who supplies X" or "which vendor".
+    granularity: "One row per vendor."
+    columns:
+      - {name: vendor_id, role: pk, description: "Surrogate key identifying the vendor.", examples: ["1", "42"]}
+      - {name: vendor_name, role: attr, description: "Vendor's legal/display name; may contain CJK characters (Traditional/Simplified Chinese, Japanese, Korean).", examples: ["台灣嘉碩科技股份有限公司 #003", "Meridian Components #017"]}
+      - {name: country, role: attr, description: "Vendor's country of record.", examples: ["Taiwan", "USA", "Germany"]}
+      - {name: currency, role: attr, description: "Vendor's home/quoting currency (ISO code).", examples: ["TWD", "USD", "EUR"]}
+    relationships:
+      - "Joins to price_quotations on vendor_id (a vendor's quote history)"
+      - "Joins to purchase_orders on vendor_id (POs placed with a vendor)"
+    common_uses:
+      - "Which vendors quote the lowest price for a given item?"
+      - "List all vendors headquartered in Taiwan."
+      - "How many POs have we placed with vendor X?"
+
+  items:
+    purpose: >
+      Item/part master (a.k.a. SKU catalog). One row per purchasable item,
+      including its item_code (the human-facing part number), free-text
+      description, category, and unit of measure (UOM).
+    granularity: "One row per item."
+    columns:
+      - {name: item_id, role: pk, description: "Surrogate key identifying the item.", examples: ["100", "2500"]}
+      - {name: item_code, role: attr, description: "Human-facing part number/code, format NNN-NNN-NNNNX.", examples: ["100-100-0849R", "742-318-2201S"]}
+      - {name: description, role: attr, description: "Free-text description of the part (adjective + noun).", examples: ["Precision Bracket", "Heavy-Duty Bearing"]}
+      - {name: category, role: attr, description: "Part category/commodity grouping.", examples: ["Fasteners", "Electronic Components", "Semiconductors"]}
+      - {name: uom, role: attr, description: "Unit of measure (UOM) this item is bought/counted in.", examples: ["EA", "BOX", "KG"]}
+    relationships:
+      - "Joins to alternate_parts on item_id and alt_item_id (substitute/equivalent parts)"
+      - "Joins to price_quotations on item_id (vendor price history for the item)"
+      - "Joins to po_lines on item_id (order lines for the item)"
+      - "Joins to demand_forecast on item_id (forecasted demand for the item)"
+    common_uses:
+      - "What is item 100-100-0849R and what category is it in?"
+      - "List all items in the Fasteners category."
+      - "What are the alternate/substitute parts for a given item?"
+
+  alternate_parts:
+    purpose: >
+      Cross-reference of substitutable/equivalent items: which item_id can be
+      replaced by which alt_item_id. Sparse table (~20% of items have an
+      alternate); a link-only table with no surrogate key of its own.
+    granularity: "One row per (item_id, alt_item_id) substitution pair."
+    columns:
+      - {name: item_id, role: fk, description: "The primary item; references items(item_id).", examples: ["100"]}
+      - {name: alt_item_id, role: fk, description: "The alternate/substitute item; references items(item_id). Never equal to item_id.", examples: ["842"]}
+    relationships:
+      - "Joins to items on item_id (the primary item)"
+      - "Joins to items on alt_item_id (the substitute item)"
+    common_uses:
+      - "What alternate parts exist for item X?"
+      - "Is item Y an approved substitute for item X?"
+
+  price_quotations:
+    purpose: >
+      Time-series of vendor price quotes per item -- the price-trend and
+      price-comparison source (RFQ responses over time). Each row is one
+      quote a vendor gave for an item on a given date.
+    granularity: "One row per (vendor, item, quote_date) quotation event."
+    columns:
+      - {name: quote_id, role: pk, description: "Surrogate key for the quotation.", examples: ["1", "9876"]}
+      - {name: vendor_id, role: fk, description: "Quoting vendor; references vendors(vendor_id).", examples: ["12"]}
+      - {name: item_id, role: fk, description: "Item being quoted; references items(item_id).", examples: ["100"]}
+      - {name: quote_date, role: attr, description: "Date (ISO YYYY-MM-DD) the quote was given.", examples: ["2023-04-01"]}
+      - {name: unit_price, role: attr, description: "Quoted unit price, in the quote's currency.", examples: ["12.4567"]}
+      - {name: currency, role: attr, description: "Currency of unit_price (ISO code; matches the vendor's currency).", examples: ["USD", "TWD"]}
+    relationships:
+      - "Joins to vendors on vendor_id"
+      - "Joins to items on item_id"
+    common_uses:
+      - "Which vendors quote the lowest price for item X?"
+      - "How has the price of item X trended over time?"
+      - "Compare quotes across vendors for the same item and month."
+
+  purchase_orders:
+    purpose: >
+      PO (Purchase Order) header table. One row per purchase order issued to
+      a vendor, with its overall order date and status. Line-level detail
+      (items, qty, price) lives in po_lines.
+    granularity: "One row per purchase order."
+    columns:
+      - {name: po_id, role: pk, description: "Surrogate key for the PO.", examples: ["1", "6000"]}
+      - {name: vendor_id, role: fk, description: "Vendor the PO was placed with; references vendors(vendor_id).", examples: ["12"]}
+      - {name: order_date, role: attr, description: "Date (ISO YYYY-MM-DD) the PO was placed.", examples: ["2023-06-15"]}
+      - {name: status, role: attr, description: "PO lifecycle status.", examples: ["OPEN", "CLOSED", "PARTIAL", "CANCELLED"]}
+    relationships:
+      - "Joins to vendors on vendor_id"
+      - "Joins to po_lines on po_id (one PO has many lines)"
+    common_uses:
+      - "How many open POs are there for vendor X?"
+      - "List all POs placed in the last quarter."
+      - "What is the status of PO 1234?"
+
+  po_lines:
+    purpose: >
+      PO (Purchase Order) line-item detail: the item, quantity, and unit
+      price for each line of a purchase order. This is where order quantity
+      and order-time pricing actually live (purchase_orders is header-only).
+    granularity: "One row per PO line (a PO has 1-5 lines)."
+    columns:
+      - {name: po_line_id, role: pk, description: "Surrogate key for the PO line.", examples: ["1", "15000"]}
+      - {name: po_id, role: fk, description: "Parent PO; references purchase_orders(po_id).", examples: ["6000"]}
+      - {name: item_id, role: fk, description: "Item ordered on this line; references items(item_id).", examples: ["100"]}
+      - {name: qty, role: attr, description: "Quantity ordered, in the item's UOM.", examples: ["250"]}
+      - {name: unit_price, role: attr, description: "Unit price agreed for this line (may differ slightly from quotations due to negotiation).", examples: ["12.87"]}
+    relationships:
+      - "Joins to purchase_orders on po_id"
+      - "Joins to items on item_id"
+      - "Joins to receipt_history on po_line_id (what was actually received against this line)"
+    common_uses:
+      - "What items and quantities were ordered on PO 1234?"
+      - "What is the total value ordered for item X this year?"
+      - "Which PO lines are still awaiting receipt (MOQ/backlog analysis)?"
+
+  receipt_history:
+    purpose: >
+      Actual goods-receipt events against PO lines: what quantity was
+      physically received and when. Used to measure on-time delivery, partial
+      receipts, and lead time versus the PO's order_date.
+    granularity: "One row per receipt event against a PO line (0-2 receipts per line)."
+    columns:
+      - {name: receipt_id, role: pk, description: "Surrogate key for the receipt event.", examples: ["1", "5000"]}
+      - {name: po_line_id, role: fk, description: "PO line this receipt applies to; references po_lines(po_line_id).", examples: ["15000"]}
+      - {name: received_date, role: attr, description: "Date (ISO YYYY-MM-DD) goods were received.", examples: ["2023-08-02"]}
+      - {name: qty_received, role: attr, description: "Quantity actually received on this event (may be less than the line's ordered qty for partial receipts).", examples: ["120"]}
+    relationships:
+      - "Joins to po_lines on po_line_id"
+      - "Transitively joins to purchase_orders and vendors via po_lines -> purchase_orders"
+    common_uses:
+      - "What is vendor X's average lead time from PO order_date to receipt?"
+      - "Which PO lines have been only partially received?"
+      - "How much of item X have we received so far this year?"
+
+  demand_forecast:
+    purpose: >
+      Forward-looking demand forecast per item per period (month). Used for
+      planning purchases ahead of need and for comparing forecast vs. actual
+      order/receipt volume.
+    granularity: "One row per (item, period) forecast entry."
+    columns:
+      - {name: forecast_id, role: pk, description: "Surrogate key for the forecast row.", examples: ["1", "20000"]}
+      - {name: item_id, role: fk, description: "Item being forecast; references items(item_id).", examples: ["100"]}
+      - {name: period, role: attr, description: "Forecast period, format YYYY-MM.", examples: ["2023-05"]}
+      - {name: forecast_qty, role: attr, description: "Forecasted quantity needed in that period.", examples: ["450"]}
+    relationships:
+      - "Joins to items on item_id"
+      - "Compare against po_lines (via item_id and order_date's month) for forecast-vs-actual analysis"
+    common_uses:
+      - "What is the forecasted demand for item X next quarter?"
+      - "Which items have the highest forecasted demand this period?"
+      - "Compare forecasted vs. actual ordered quantity for item X."

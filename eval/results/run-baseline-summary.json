@@ -1,0 +1,36 @@
+{
+  "results_path": "eval/results/run-baseline.jsonl",
+  "n": 111,
+  "exec_accuracy": 0.7747747747747747,
+  "exec_accuracy_by_difficulty": {
+    "easy": 0.926829268292683,
+    "medium": 0.8888888888888888,
+    "hard": 0.32
+  },
+  "exec_accuracy_by_category": {
+    "alternate_parts": 0.6470588235294118,
+    "cross_domain": 0.7857142857142857,
+    "forecast": 0.7272727272727273,
+    "items_parts": 0.8,
+    "po_lifecycle": 0.7333333333333333,
+    "pricing": 0.75,
+    "receipts": 0.9230769230769231,
+    "value_grounding": 0.7272727272727273,
+    "vendors": 1.0
+  },
+  "valid_sql_rate": 0.990990990990991,
+  "table_recall_at_3": 0.9457957957957961,
+  "few_shot_hit_rate": 0.972972972972973,
+  "latency_wall_p50_s": 27.048041001002275,
+  "latency_wall_p95_s": 41.81211953250022,
+  "latency_model_p50_s": 4.548041001002275,
+  "llm_calls_per_question_mean": 2.990990990990991,
+  "total_prompt_tokens": 271243,
+  "total_output_tokens": 22568,
+  "total_tokens": 293811,
+  "retry_rate": 0.009009009009009009,
+  "retry_to_success_rate": 1.0,
+  "first_attempt_valid_rate": 0.9819819819819819,
+  "error_rows": 0,
+  "interrupt_rows": 1
+}

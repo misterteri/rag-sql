@@ -1,0 +1,36 @@
+{
+  "results_path": "eval/results/run-no-repair.jsonl",
+  "n": 111,
+  "exec_accuracy": 0.7837837837837838,
+  "exec_accuracy_by_difficulty": {
+    "easy": 0.9512195121951219,
+    "medium": 0.8666666666666667,
+    "hard": 0.36
+  },
+  "exec_accuracy_by_category": {
+    "alternate_parts": 0.5882352941176471,
+    "cross_domain": 0.8571428571428571,
+    "forecast": 0.7272727272727273,
+    "items_parts": 0.9,
+    "po_lifecycle": 0.7333333333333333,
+    "pricing": 0.75,
+    "receipts": 0.8461538461538461,
+    "value_grounding": 0.8181818181818182,
+    "vendors": 1.0
+  },
+  "valid_sql_rate": 0.990990990990991,
+  "table_recall_at_3": 0.9457957957957961,
+  "few_shot_hit_rate": 0.972972972972973,
+  "latency_wall_p50_s": 5.673816014001204,
+  "latency_wall_p95_s": 6.791397934503038,
+  "latency_model_p50_s": 3.8738160140012043,
+  "llm_calls_per_question_mean": 2.981981981981982,
+  "total_prompt_tokens": 271329,
+  "total_output_tokens": 15838,
+  "total_tokens": 287167,
+  "retry_rate": 0.0,
+  "retry_to_success_rate": 0.0,
+  "first_attempt_valid_rate": 0.990990990990991,
+  "error_rows": 0,
+  "interrupt_rows": 1
+}

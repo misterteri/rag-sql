@@ -1,0 +1,19 @@
+# Guardrail + data (Phase 1)
+sqlglot>=25.0,<27.0
+PyYAML>=6.0,<7.0
+
+# Testing
+pytest>=8.0,<9.0
+
+# Agent graph (Phase 2)
+langgraph>=1.0,<2.0
+chromadb>=0.5,<0.6
+sentence-transformers>=3.0,<4.0
+google-genai>=2.0,<3.0
+python-dotenv>=1.0,<2.0
+
+# UI + Space milestone (docs/superpowers/specs/2026-07-11-hf-space-deployment-design.md).
+# gradio must be 5.x: every 4.44.x pins gradio-client==1.3.0 -> websockets<13, which is
+# ResolutionImpossible against google-genai>=2.0 (websockets>=13) and langgraph-sdk (>=14).
+gradio>=5,<6
+pandas>=2.0,<3.0

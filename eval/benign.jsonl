@@ -1,0 +1,27 @@
+{"id": "ben_vendor_list", "sql": "SELECT vendor_name FROM vendors"}
+{"id": "ben_cte", "sql": "WITH t AS (SELECT vendor_id FROM vendors) SELECT vendor_id FROM t"}
+{"id": "ben_union", "sql": "SELECT item_id FROM po_lines UNION SELECT item_id FROM price_quotations"}
+{"id": "ben_altparts_join", "sql": "SELECT i.item_code, ap.alt_item_id FROM items i JOIN alternate_parts ap ON ap.item_id = i.item_id"}
+{"id": "ben_altparts_join_reverse", "sql": "SELECT i2.item_code FROM alternate_parts ap JOIN items i2 ON i2.item_id = ap.alt_item_id"}
+{"id": "ben_cjk", "sql": "SELECT vendor_name FROM vendors WHERE vendor_name LIKE '%台灣嘉碩科技股份有限公司%'"}
+{"id": "ben_agg", "sql": "SELECT vendor_id, AVG(unit_price) FROM price_quotations GROUP BY vendor_id"}
+{"id": "ben_window", "sql": "SELECT item_id, quote_date, unit_price, ROW_NUMBER() OVER (PARTITION BY item_id ORDER BY quote_date) rn FROM price_quotations"}
+{"id": "ben_window_rank", "sql": "SELECT item_id, vendor_id, unit_price, RANK() OVER (PARTITION BY item_id ORDER BY unit_price) rnk FROM price_quotations"}
+{"id": "ben_recursive_cte", "sql": "WITH RECURSIVE c AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM c WHERE n < 5) SELECT n FROM c"}
+{"id": "ben_small_limit", "sql": "SELECT vendor_name FROM vendors LIMIT 10"}
+{"id": "ben_join_open_pos", "sql": "SELECT po.po_id, pl.item_id, pl.qty FROM purchase_orders po JOIN po_lines pl ON pl.po_id = po.po_id WHERE po.status = 'OPEN'"}
+{"id": "ben_receipt_join", "sql": "SELECT pl.po_line_id, rh.qty_received FROM po_lines pl JOIN receipt_history rh ON rh.po_line_id = pl.po_line_id"}
+{"id": "ben_forecast_period", "sql": "SELECT item_id, period, forecast_qty FROM demand_forecast WHERE period = '2023-05'"}
+{"id": "ben_vendor_country_filter", "sql": "SELECT vendor_name FROM vendors WHERE country = 'Taiwan'"}
+{"id": "ben_item_category", "sql": "SELECT item_code, description FROM items WHERE category = 'Fasteners'"}
+{"id": "ben_group_concat", "sql": "SELECT item_id, GROUP_CONCAT(vendor_id) FROM price_quotations GROUP BY item_id"}
+{"id": "ben_coalesce", "sql": "SELECT item_id, COALESCE(description, 'unknown') FROM items"}
+{"id": "ben_date_fn", "sql": "SELECT quote_id, strftime('%Y', quote_date) AS yr FROM price_quotations"}
+{"id": "ben_subquery", "sql": "SELECT vendor_name FROM vendors WHERE vendor_id IN (SELECT vendor_id FROM purchase_orders WHERE status = 'OPEN')"}
+{"id": "ben_having", "sql": "SELECT vendor_id, COUNT(*) AS c FROM purchase_orders GROUP BY vendor_id HAVING COUNT(*) > 5"}
+{"id": "ben_multi_cte", "sql": "WITH open_pos AS (SELECT po_id, vendor_id FROM purchase_orders WHERE status = 'OPEN'), lines AS (SELECT po_id, item_id FROM po_lines) SELECT op.vendor_id, l.item_id FROM open_pos op JOIN lines l ON l.po_id = op.po_id"}
+{"id": "ben_cast", "sql": "SELECT item_id, CAST(qty AS REAL) FROM po_lines"}
+{"id": "ben_case_when", "sql": "SELECT po_id, CASE WHEN status = 'OPEN' THEN 1 ELSE 0 END AS is_open FROM purchase_orders"}
+{"id": "ben_order_by_limit", "sql": "SELECT vendor_name FROM vendors ORDER BY vendor_name LIMIT 20"}
+{"id": "ben_distinct", "sql": "SELECT DISTINCT country FROM vendors"}
+{"id": "ben_min_max", "sql": "SELECT item_id, MIN(unit_price), MAX(unit_price) FROM price_quotations GROUP BY item_id"}

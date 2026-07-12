@@ -1,0 +1,36 @@
+{
+  "results_path": "eval/results/run-output-contract.jsonl",
+  "n": 111,
+  "exec_accuracy": 0.8018018018018018,
+  "exec_accuracy_by_difficulty": {
+    "easy": 0.9512195121951219,
+    "medium": 0.8444444444444444,
+    "hard": 0.48
+  },
+  "exec_accuracy_by_category": {
+    "alternate_parts": 0.5882352941176471,
+    "cross_domain": 0.7857142857142857,
+    "forecast": 0.8181818181818182,
+    "items_parts": 0.9,
+    "po_lifecycle": 0.8,
+    "pricing": 0.8333333333333334,
+    "receipts": 0.8461538461538461,
+    "value_grounding": 0.8181818181818182,
+    "vendors": 1.0
+  },
+  "valid_sql_rate": 0.9819819819819819,
+  "table_recall_at_3": 0.945795795795796,
+  "few_shot_hit_rate": 0.972972972972973,
+  "latency_wall_p50_s": 5.944585429009749,
+  "latency_wall_p95_s": 10.647637103000307,
+  "latency_model_p50_s": 4.144585429009749,
+  "llm_calls_per_question_mean": 3.0,
+  "total_prompt_tokens": 301024,
+  "total_output_tokens": 16267,
+  "total_tokens": 317291,
+  "retry_rate": 0.009009009009009009,
+  "retry_to_success_rate": 0.0,
+  "first_attempt_valid_rate": 0.9819819819819819,
+  "error_rows": 0,
+  "interrupt_rows": 1
+}

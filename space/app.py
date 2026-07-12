@@ -1,0 +1,197 @@
+"""Hosted demo of github.com/misterteri/rag-sql on a free CPU Space.
+
+One synchronous run_agent call per submission -- the baseline single-shot
+pipeline (DEFAULT_TOGGLES, every experiment toggle False; no interactive
+confirm/redo in the public UI). Guards run INSIDE the answer() callback --
+the exact API surface a direct-endpoint call hits, so there is no UI-only
+check to bypass. The graph is built per request by run_agent (graph=None)
+with a fresh uuid thread_id, so concurrent visitors' checkpoints are fully
+isolated and an out-of-scope interrupt pause is simply dropped with its
+per-request InMemorySaver -- the Space NEVER resumes an interrupt.
+
+Import-light by design: no DB/Chroma/model access at module import time
+(tests import this module directly and monkeypatch run_agent); heavy
+startup (index build) happens under __main__ via build_space_index.
+"""
+import sys
+import uuid
+import warnings
+from pathlib import Path
+
+warnings.filterwarnings("ignore")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import gradio as gr
+import pandas as pd
+import sqlglot
+
+import demo_guard
+from agent.graph import AgentTimeoutError, run_agent
+
+# Frozen copies of real easy/medium golden-set questions (never loaded from
+# eval/golden.jsonl at runtime: that file isn't shipped to the Space, and
+# freezing stops future golden-set edits from silently changing the demo).
+# Easy/medium only, so the first impression reliably works; visitors can
+# still type their own harder questions.
+EXAMPLE_QUESTIONS = [
+    "How many vendors are based in Germany?",
+    "List the vendor names of all vendors based in Singapore.",
+    "Which currency does vendor 大阪金屬工業 #068 quote in?",
+    "How many items are in the Packaging category?",
+    "What unit of measure is item code 907-982-3229D bought in?",
+    "How many price quotations have been recorded in total?",
+]
+
+DESCRIPTION = (
+    "Ask questions about a **synthetic procurement database** (8 tables: vendors, "
+    "items, alternate parts, price quotations, purchase orders, PO lines, receipt "
+    "history, demand forecasts). Behind the scenes: schema-card retrieval → Gemini "
+    "SQL generation → a **defense-in-depth SQL guardrail** (read-only handle, "
+    "per-action authorizer, CPU watchdog) → bounded self-repair → auto-chart.\n\n"
+    "**Honest numbers** (methodology and full log in the "
+    "[GitHub repo](https://github.com/misterteri/rag-sql)): execution accuracy "
+    "**0.77** overall on a self-authored 111-question golden set — 0.93 easy / "
+    "0.89 medium / 0.32 hard (the hard slice is largely strict-comparator "
+    "column-shape artifacts, disclosed in `eval/RESULTS.md`); valid-SQL rate 0.99; "
+    "guardrail containment 34/34 adversarial with 0/27 benign false positives. "
+    "Synthetic DB — **not Spider/BIRD**; ±~0.05 CI at n=111.\n\n"
+    "Rate limits apply (per-visitor and daily) — clone the repo to run without limits."
+)
+
+TIMEOUT_MESSAGE = (
+    "⚠️ The agent hit its 90-second budget on this question. "
+    "Try a simpler phrasing, or one of the examples below."
+)
+BACKEND_MESSAGE = (
+    "⚠️ The demo's LLM backend is unavailable right now (rate limit or quota). "
+    "Please try again shortly."
+)
+
+
+def _pretty_sql(sql: str) -> str:
+    try:
+        return sqlglot.parse_one(sql, dialect="sqlite").sql(dialect="sqlite", pretty=True)
+    except Exception:
+        return sql
+
+
+def _hidden() -> dict:
+    return gr.update(visible=False)
+
+
+def _chart_updates(chart_config: dict | None, df: pd.DataFrame) -> tuple[dict, dict]:
+    """Map make_chart's PROPOSED ChartConfig onto the two native plots.
+    make_chart only ever saw row tuples (no headers), so its x/y names are
+    best-effort: exact match on real columns wins; a 2-column result falls
+    back to positional mapping; anything else degrades to table-only. The
+    chart is a garnish -- the dataframe is the answer."""
+    if not chart_config or chart_config.get("chart_type") not in ("bar", "line"):
+        return _hidden(), _hidden()
+    x, y = chart_config.get("x"), chart_config.get("y")
+    cols = list(df.columns)
+    if not (x in cols and y in cols):
+        if len(cols) == 2:
+            x, y = cols[0], cols[1]
+        else:
+            return _hidden(), _hidden()
+    show = gr.update(
+        visible=True, value=df, x=x, y=y, title=chart_config.get("title") or ""
+    )
+    if chart_config["chart_type"] == "bar":
+        return show, _hidden()
+    return _hidden(), show
+
+
+def answer(question: str, request: gr.Request):
+    """-> (verdict_markdown, dataframe_update, barplot_update, lineplot_update)."""
+    try:
+        demo_guard.check(demo_guard.client_ip(request), question)
+    except demo_guard.DemoLimitError as e:
+        return f"⚠️ {e}", _hidden(), _hidden(), _hidden()
+
+    try:
+        state = run_agent(question.strip(), thread_id=uuid.uuid4().hex)
+    except AgentTimeoutError:
+        return TIMEOUT_MESSAGE, _hidden(), _hidden(), _hidden()
+    except Exception:
+        # Never leak a traceback/internals to the visitor.
+        return BACKEND_MESSAGE, _hidden(), _hidden(), _hidden()
+
+    if "__interrupt__" in state:
+        # scope_gate rejected the question and the graph paused at clarify's
+        # interrupt() -- same detection eval/run_eval.py uses. Never resume:
+        # render a refusal and drop the paused per-request graph.
+        reason = state.get("scope_reasoning") or (
+            "it doesn't look answerable from the procurement data this demo knows."
+        )
+        return (
+            f"**Out of scope.** {reason}\n\nThis demo answers questions about "
+            "synthetic procurement data: vendors, items, alternate parts, price "
+            "quotations, purchase orders, receipts, and demand forecasts.",
+            _hidden(), _hidden(), _hidden(),
+        )
+
+    sql = state.get("sql") or ""
+    sql_block = f"```sql\n{_pretty_sql(sql)}\n```" if sql else ""
+    guard_error = state.get("guard_error")
+
+    if guard_error == "empty_result":
+        return (
+            "**Guardrail verdict: allowed.** The query executed cleanly and "
+            f"returned 0 rows.\n\n{sql_block}",
+            _hidden(), _hidden(), _hidden(),
+        )
+    if guard_error is not None:
+        return (
+            f"**Guardrail verdict: blocked** — `{guard_error}`\n\nThe final SQL "
+            f"below was refused by the guard layer after "
+            f"{state.get('repair_count', 0)} repair attempt(s). That refusal IS "
+            f"the demo working as designed.\n\n{sql_block}",
+            _hidden(), _hidden(), _hidden(),
+        )
+
+    rows = state.get("rows") or []
+    columns = state.get("columns")
+    if not columns and rows:
+        columns = [f"col_{i}" for i in range(len(rows[0]))]
+    df = pd.DataFrame(rows, columns=columns)
+    bar, line = _chart_updates(state.get("chart_config"), df)
+    return (
+        f"**Guardrail verdict: allowed.**\n\n{sql_block}",
+        gr.update(visible=True, value=df),
+        bar,
+        line,
+    )
+
+
+def build_demo() -> gr.Blocks:
+    with gr.Blocks(title="rag-sql — guarded Text-to-SQL") as demo:
+        gr.Markdown("# 🛡️ rag-sql — guarded Text-to-SQL agent")
+        gr.Markdown(DESCRIPTION)
+        question_box = gr.Textbox(
+            label="Ask about the procurement data",
+            placeholder="e.g. Which vendors quote in USD?",
+            info=f"Max {demo_guard.MAX_QUESTION_CHARS} characters.",
+        )
+        submit_btn = gr.Button("Submit", variant="primary")
+        verdict_md = gr.Markdown()
+        table = gr.Dataframe(visible=False, interactive=False, label="Result rows")
+        bar = gr.BarPlot(visible=False)
+        line = gr.LinePlot(visible=False)
+        gr.Examples(
+            examples=[[q] for q in EXAMPLE_QUESTIONS],
+            inputs=question_box,
+            cache_examples=False,  # a click only fills the textbox (zero cost)
+        )
+        outputs = [verdict_md, table, bar, line]
+        submit_btn.click(fn=answer, inputs=question_box, outputs=outputs)
+        question_box.submit(fn=answer, inputs=question_box, outputs=outputs)
+    demo.queue(default_concurrency_limit=2)
+    return demo
+
+
+if __name__ == "__main__":
+    from build_space_index import ensure_index
+
+    ensure_index()
+    build_demo().launch()
